@@ -2,13 +2,19 @@
 
 *Simulacija zvezde od nastanka do smrti.*
 
-Version 1.1.0 (see `CHANGELOG.md`). Licence: GPL-3.0 (see `LICENSE`).
+Version 1.2.0 (see `CHANGELOG.md`). Licence: GPL-3.0 (see `LICENSE`).
 
 Watch a single star evolve from the zero-age main sequence to its final fate:
 white dwarf, neutron star, black hole, or nothing at all. Runs entirely in
 the browser, offline, with no server.
 
 ## Starting it
+
+**Online:** <https://camilus123.github.io/zvezda/> (GitHub Pages; the
+single-file version is at <https://camilus123.github.io/zvezda/zvezda.html>).
+Every push to `main` republishes it through `.github/workflows/pages.yml`. The
+one-time setup is in the repository: Settings > Pages > Build and deployment >
+Source: **GitHub Actions**.
 
 **Anywhere (one file):** open **`zvezda.html`** in Chrome, Edge or Firefox.
 It contains everything (page, styles, Three.js, physics) in about 660 KB, so
@@ -44,7 +50,9 @@ rotation as a fraction of the critical velocity (the equatorial velocity in
 km/s is shown), and the wind prescription. The preview shows the ZAMS star.
 
 **Simulation.** Drag to orbit, wheel to zoom, right-drag to pan. On a touch
-screen: one finger orbits, two fingers zoom and pan. Double-click or double-tap
+screen: one finger orbits, two fingers zoom and pan. Zooming in stops 20 % of
+the radius above the surface (of the star, neutron star or black-hole shadow),
+and the limit follows the radius as the star swells or shrinks. Double-click or double-tap
 resets the view. Tap a caption to dismiss it.
 
 **Screen sizes.** On large windows the panels sit in the corners. On tablets

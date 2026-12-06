@@ -4,6 +4,22 @@ Versions follow MAJOR.MINOR.PATCH: bug fixes raise PATCH, new features raise
 MINOR, large changes raise MAJOR. The version is shown at the bottom of the
 setup screen and lives in `src/version.js` and `package.json`.
 
+## 1.2.0 (2026-12-06)
+
+Added
+- Published on GitHub Pages at https://camilus123.github.io/zvezda/ (the
+  one-file `zvezda.html` is there too). A workflow republishes the site on every
+  push to `main`; it copies the committed runtime files and builds nothing.
+
+## 1.1.1 (2026-12-06)
+
+Fixed
+- Zooming in could take the camera inside the star, leaving a black screen.
+  The camera now stops 20 % of the radius above the surface (the equator of a
+  rotating star, a neutron star's surface, or a black hole's shadow). The limit
+  follows the radius as it changes, from supergiants to neutron stars, with or
+  without auto frame, and also holds when panning or orbiting.
+
 ## 1.1.0 (2026-11-13)
 
 Added
