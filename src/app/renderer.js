@@ -51,14 +51,28 @@ float vnoise(vec3 x) {
                 mix(mix(hash3(i + vec3(0,0,1)).x, hash3(i + vec3(1,0,1)).x, f.x), mix(hash3(i + vec3(0,1,1)).x, hash3(i + vec3(1,1,1)).x, f.x), f.y), f.z);
   return a;
 }
-float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }`;
+float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+// larger-scale convective pattern (supergranulation / giant cells) at object position o:
+// x = cellular shading term (bright cell centres, dark lanes), y = slow large-scale undulation,
+// z = smooth height of the same cells (domed centres, sunken lanes) for the surface relief
+uniform float uBigFreq;
+vec3 bigcells(vec3 o, float t) {
+  vec2 fb = worley(o * uBigFreq + 11.7, t * 0.35);
+  float gb = smoothstep(0.0, 0.8, fb.y - fb.x) * (1.0 - 0.5 * fb.x) - 0.45;
+  float lo = 0.6 * (fbm(o * 2.1 + vec3(0.0, t * 0.02, 3.0)) - 0.5);
+  float dome = 0.9 * (0.45 - fb.x * fb.x);
+  return vec3(gb, lo, dome);
+}`;
 
 const STAR_VERT = /* glsl */`
 precision highp float;
 uniform float uW;           // Omega / Omega_crit
-varying vec3 vObj;          // object-space position in units of the polar radius
+uniform float uRelief;      // amplitude of the convective surface relief, in polar radii
+uniform float uTime;
+varying vec3 vObj;          // object-space position on the undisplaced (Roche) surface, in polar radii
 varying vec3 vNormalV;
 varying vec3 vPosV;
+${GLSL_NOISE}
 float roche(float a) {      // R(theta)/R_pole, a = w sin(theta)
   if (a < 0.35) {           // series of x = 1 + e x^3 (the closed form cancels badly in single precision)
     float e = 0.148148148 * a * a;
@@ -66,15 +80,38 @@ float roche(float a) {      // R(theta)/R_pole, a = w sin(theta)
   }
   return 3.0 / a * cos((3.14159265 + acos(min(a, 1.0))) / 3.0);
 }
+// the displaced surface in direction d: the rotationally flattened Roche surface, pushed in and
+// out by the giant convective cells (bright cell centres bulge, the lanes between them sink).
+// The pattern is the one the fragment shader shades, so bumps and bright cells coincide.
+vec3 surf(vec3 d) {
+  vec3 p = d * roche(uW * length(d.xz));
+  vec3 b = bigcells(p, uTime);
+  float h = clamp(b.z + b.y, -1.0, 1.0);
+  return p * (1.0 + uRelief * h);
+}
 void main() {
   vec3 d = normalize(position);
   float x = roche(uW * length(d.xz));
   vec3 p = d * x;
   vObj = p;
-  // surface normal = -grad(Phi), Phi = 1/|p| + (4/27) w^2 (p.x^2 + p.z^2)
-  vec3 n = p / (x * x * x) - (8.0 / 27.0) * uW * uW * vec3(p.x, 0.0, p.z);
+  vec3 n, q;
+  if (uRelief > 1e-4) {
+    q = surf(d);
+    // normal of the displaced surface from central differences along two tangents
+    vec3 t1 = normalize(cross(d, abs(d.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 t2 = cross(d, t1);
+    const float e = 0.012;
+    vec3 du = surf(normalize(d + e * t1)) - surf(normalize(d - e * t1));
+    vec3 dv = surf(normalize(d + e * t2)) - surf(normalize(d - e * t2));
+    n = cross(du, dv);
+    if (dot(n, d) < 0.0) n = -n;
+  } else {
+    q = p;
+    // surface normal = -grad(Phi), Phi = 1/|p| + (4/27) w^2 (p.x^2 + p.z^2)
+    n = p / (x * x * x) - (8.0 / 27.0) * uW * uW * vec3(p.x, 0.0, p.z);
+  }
   vNormalV = normalize(normalMatrix * n);
-  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vec4 mv = modelViewMatrix * vec4(q, 1.0);
   vPosV = mv.xyz;
   gl_Position = projectionMatrix * mv;
 }`;
@@ -104,12 +141,11 @@ void main() {
       // bright granule centres, darker intergranular lanes with soft edges
       g = (smoothstep(0.02, 0.55, f.y - f.x) * (1.0 - 0.5 * f.x * f.x) - 0.5) * vis;
     }
-    // larger-scale convective pattern (supergranulation / giant cells)
-    vec3 qb = vObj * max(uGranFreq * 0.22, 1.3) + 11.7;
-    float fwb = length(fwidth(qb));
-    vec2 fb = worley(qb, uTime * 0.35);
-    float gb = (smoothstep(0.0, 0.8, fb.y - fb.x) * (1.0 - 0.5 * fb.x) - 0.45) * (1.0 - smoothstep(0.3, 0.9, fwb));
-    gb += 0.6 * (fbm(vObj * 2.1 + vec3(0.0, uTime * 0.02, 3.0)) - 0.5);
+    // larger-scale convective pattern (supergranulation / giant cells); the cellular part fades
+    // out before it aliases, the same pattern displaces the surface in the vertex shader
+    float fwb = length(fwidth(vObj * uBigFreq));
+    vec3 b = bigcells(vObj, uTime);
+    float gb = b.x * (1.0 - smoothstep(0.3, 0.9, fwb)) + b.y;
     T *= 1.0 + uGranAmp * uGranContrast * (g + uBigAmp * gb);
   }
   // starspots: umbra ~25 % cooler than the photosphere, penumbra ~7 % (solar values)
@@ -230,7 +266,7 @@ export class StarRenderer {
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.6, zoomSpeed: 0.9, screenSpacePanning: true, minDistance: 0, maxDistance: Infinity });
     this.autoFrame = true; this.userZoom = 1; this.frameR = 1; this.dSet = this.camera.position.length();
-    this.surfaceRelief = 0;   // largest outward surface displacement, in units of the radius (for future displaced surfaces)
+    this.surfaceRelief = 0;   // largest outward surface displacement, in units of the radius (giant convective cells)
     this.focus = null; this.focusCur = null; this._forceFrame = false;   // free screen area the star is framed in (CSS px)
     this.logExposure = 0; this.exposureEV = 0; this.time = 0;
 
@@ -245,10 +281,10 @@ export class StarRenderer {
     // star
     this.starU = {
       uW: { value: 0 }, uTeff: { value: 5772 }, uExposure: { value: 1 }, uTime: { value: 0 }, uGranFreq: { value: 500 }, uGranAmp: { value: 1 },
-      uGranContrast: { value: 0.04 }, uBigAmp: { value: 0.3 }, uUniform: { value: 0 }, uLut: { value: this.lut }, uGd: { value: this.gd },
+      uGranContrast: { value: 0.04 }, uBigAmp: { value: 0.3 }, uBigFreq: { value: 110 }, uRelief: { value: 0 }, uUniform: { value: 0 }, uLut: { value: this.lut }, uGd: { value: this.gd },
       uSpots: { value: Array.from({ length: 14 }, () => new THREE.Vector4(0, 1, 0, 0.01)) }, uNSpots: { value: 0 },
     };
-    this.star = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), new THREE.ShaderMaterial({ vertexShader: STAR_VERT, fragmentShader: STAR_FRAG, uniforms: this.starU }));
+    this.star = new THREE.Mesh(new THREE.SphereGeometry(1, 384, 192), new THREE.ShaderMaterial({ vertexShader: STAR_VERT, fragmentShader: STAR_FRAG, uniforms: this.starU }));
     this.scene.add(this.star);
     this.hole = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({ color: 0x000000 }));
     this.hole.visible = false; this.scene.add(this.hole);
@@ -463,6 +499,7 @@ export class StarRenderer {
   update(view, dt) {
     this.time += dt;
     const cam = this.camera, ctl = this.controls;
+    this.surfaceRelief = view.kind === 'star' && view.gran ? view.gran.relief * (view.gran.amp > 0 ? 1 : 0) : 0;
     // ---- camera: orbit / zoom / pan with auto-framing ----
     ctl.update();
     const dNow = cam.position.distanceTo(ctl.target);
@@ -530,6 +567,10 @@ export class StarRenderer {
       u.uW.value = Math.min(0.995, view.w); this.setRotationProfile(view.w);
       u.uTeff.value = view.teff; u.uTime.value = this.time * 0.35;
       u.uGranFreq.value = view.gran.freq; u.uGranAmp.value = view.gran.amp; u.uGranContrast.value = view.gran.contrast; u.uBigAmp.value = view.gran.big;
+      u.uBigFreq.value = Math.max(view.gran.freq * 0.22, 1.3);
+      // the geometry is only displaced where it would show: the relief is in units of the polar
+      // radius, and the zoom limit (surfaceRelief) follows it
+      u.uRelief.value = view.gran.amp > 0 ? view.gran.relief : 0;
       u.uUniform.value = view.kind === 'ns' ? 1 : 0;
       const c = blackbodyColour(Math.min(view.teff, LUT_TMAX));
       const lum = Math.min(1.6, c.brightness * u.uExposure.value) * THREE.MathUtils.smoothstep(3.5 - pxR, 0, 2.5);

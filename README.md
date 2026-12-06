@@ -247,6 +247,10 @@ hardware. If it is slow, the star's granulation shader is the place to look.
   (2013) to the CIE 1931 tables, not the tables themselves (error under 1 %).
 - **Granule size:** scaled with pressure scale height (∝ T_eff R²/M) from
   1300 km on the Sun; contrast and the large-cell component are estimates.
+- **Surface relief:** the giant convective cells displace the surface by half
+  the cell size (capped at 12 % of the radius), the order of magnitude seen in
+  3D simulations of red supergiants and AGB stars (Chiavassa et al. 2009, 2011;
+  Freytag, Liljegren & Höfner 2017). The pattern itself is procedural noise.
 - **Energy sources panel.** SSE does not follow burning zone by zone, so the
   shares are estimates built on top of it:
   - *pp versus CNO:* the temperature dependence of both rates (Kippenhahn et

@@ -4,6 +4,19 @@ Versions follow MAJOR.MINOR.PATCH: bug fixes raise PATCH, new features raise
 MINOR, large changes raise MAJOR. The version is shown at the bottom of the
 setup screen and lives in `src/version.js` and `package.json`.
 
+## 1.3.0 (2026-12-06)
+
+Added
+- Real surface shapes. The star is now a high-resolution sphere whose vertices
+  are displaced by the same giant convective cells that shade the surface, so
+  red supergiants and AGB stars get a lumpy, slowly boiling outline while
+  dwarfs stay round. Cell height scales with the pressure scale height like the
+  cell size (about 0.1 % of the radius on the Sun, a few per cent on red
+  supergiants, up to 12 % on AGB stars) and vanishes for radiative hot stars
+  and remnants. Lighting follows the displaced surface, so the bumps show at
+  the limb and in the limb darkening.
+- The camera's zoom limit (1.1.1) and the auto frame now include the relief.
+
 ## 1.2.0 (2026-12-06)
 
 Added

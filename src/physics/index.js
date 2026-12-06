@@ -217,16 +217,24 @@ export function phaseName(s, track) {
 /** Granulation parameters for the renderer.
  *  Granule size ~ a fixed multiple of the photospheric pressure scale height,
  *  H_p ~ T_eff / g (Freytag et al. 1997, 2002), normalised to ~1300 km for the Sun.
- *  Returned: cell size as a fraction of the stellar radius, and an amplitude
- *  (0..1) that vanishes for stars without a convective envelope. */
+ *  Returned: cell size as a fraction of the stellar radius, an amplitude (0..1)
+ *  that vanishes for stars without a convective envelope, and the relief: how far
+ *  (in radii) the largest convective cells push the photosphere in and out.
+ *  Cell height is a few scale heights, i.e. a fixed fraction of the cell width,
+ *  so the relief scales like the cell size: ~0.1 % of the radius on the Sun
+ *  (invisible, as it should be), a few per cent on red supergiants and more on
+ *  AGB stars, whose few giant cells make them visibly lumpy (Chiavassa et al.
+ *  2009, 2011; Freytag, Liljegren & Höfner 2017). Capped at 12 %. */
+export const RELIEF_MAX = 0.12;
 export function granulation(s) {
-  if (s.kw >= 10 || s.ph === PH_TRANSIENT) return { size: 0, amp: 0 };
+  if (s.kw >= 10 || s.ph === PH_TRANSIENT) return { size: 0, amp: 0, relief: 0 };
   const size = (1300 / RSUN_KM) * (s.teff / TSUN) * s.r / Math.max(s.m, 0.05);
   // SSE's convective envelope depth (mrenv) decides whether granulation exists at all;
   // surface convection zones are gone above roughly 7500-8000 K.
   const depth = Math.min(1, s.fconv / 0.02);
   const cool = Math.min(1, Math.max(0, (8200 - s.teff) / 1200));
-  return { size, amp: Math.max(depth, s.kw >= 3 && s.kw <= 6 ? cool : 0) * cool };
+  const amp = Math.max(depth, s.kw >= 3 && s.kw <= 6 ? cool : 0) * cool;
+  return { size, amp, relief: Math.min(RELIEF_MAX, 0.5 * size) * amp };
 }
 
 const fmtMass = (m) => dec(m >= 10 ? m.toFixed(1) : m.toFixed(2));
