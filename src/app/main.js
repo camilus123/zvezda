@@ -7,7 +7,7 @@ import { PerfMonitor } from './perf.js';
 import { VERSION } from '../version.js';
 import {
   computeTrack, stateAt, phaseName, spectralType, eventCaption, fehOf, vCrit, blackbodyCss, activity, burning,
-  PH_NONE, PH_TRANSIENT, RSUN_KM, AU_RSUN, AGE_UNIVERSE,
+  PH_NONE, PH_TRANSIENT, RSUN_KM, AU_RSUN, AGE_UNIVERSE, BLACK_DWARF_K,
 } from '../physics/index.js';
 
 const $ = (id) => document.getElementById(id);
@@ -457,10 +457,13 @@ function updateHUD(s, v) {
   const end = $('endcard');
   if (pacer.ended && end.hidden) {
     end.hidden = false;
-    const i = track.info, k = track.summary.kwRem;
+    const k = track.summary.kwRem;
     end.querySelector('p').textContent = k === 15 ? t('end.none')
       : k === 14 ? t('end.bh', { m: sig(track.summary.remMass), d: sig(2.598 * s.r * RSUN_KM * 2) })
-        : t('end.ns', { m: sig(track.summary.remMass) });
+        : k === 13 ? t('end.ns', { m: sig(track.summary.remMass) })
+          : t('end.wd', { m: sig(track.summary.remMass), T: BLACK_DWARF_K });
+    // nothing changes from here on, so the clock stops; Resume still works for a look at the remnant
+    if (!pacer.paused) { pacer.paused = true; updateBar(); }
   } else if (!pacer.ended) end.hidden = true;
 }
 

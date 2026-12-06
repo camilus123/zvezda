@@ -214,6 +214,22 @@ export function phaseName(s, track) {
   }
 }
 
+/** A white dwarf below this temperature is treated as a black dwarf: it no longer emits visible
+ *  light, and nothing further happens to it in this model (no proton decay, no evaporation). */
+export const BLACK_DWARF_K = 2000;
+/** The moment after which nothing changes any more: the end of the track for neutron stars,
+ *  black holes and total disruption, or the time a white dwarf cools below BLACK_DWARF_K. */
+export function endOfTrack(track) {
+  const c = track.cols, tEnd = c.t[track.n - 1], rem = track.remnant;
+  if (!(rem.kw >= 10 && rem.kw <= 12) || stateAt(track, tEnd).teff > BLACK_DWARF_K) return tEnd;
+  let lo = rem.t0, hi = tEnd;              // cooling is monotonic: bisect in log time
+  for (let k = 0; k < 60 && hi / lo > 1.0001; k++) {
+    const m = Math.sqrt(lo * hi);
+    if (stateAt(track, m).teff > BLACK_DWARF_K) lo = m; else hi = m;
+  }
+  return hi;
+}
+
 /** Granulation parameters for the renderer.
  *  Granule size ~ a fixed multiple of the photospheric pressure scale height,
  *  H_p ~ T_eff / g (Freytag et al. 1997, 2002), normalised to ~1300 km for the Sun.

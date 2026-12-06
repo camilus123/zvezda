@@ -507,8 +507,10 @@ export class StarRenderer {
     const minD = this._minCamDist(view);
     // with auto-frame, the zoom factor cannot ask for a distance below the surface margin
     // (judged against the framing target, so a lagging frame never inflates the user's zoom)
-    const zFloor = minD > 0 && view.frameR > 0 ? minD / this._distFor(view.frameR) : 0;
-    this.userZoom = Math.min(400, Math.max(0.02, zFloor, this.userZoom));
+    // the floor is the surface margin itself, however small the star is inside the framed region
+    // (a fresh white dwarf inside its nebula, or a neutron star inside a supernova remnant)
+    const zFloor = minD > 0 && view.frameR > 0 ? minD / this._distFor(view.frameR) : 0.02;
+    this.userZoom = Math.min(400, Math.max(zFloor, this.userZoom));
     let d = dNow;
     // ease the framing area towards its target, then shift the projection centre into it
     if (this.focus) {
@@ -541,8 +543,10 @@ export class StarRenderer {
     }
     this.dSet = cam.position.distanceTo(ctl.target);
     const camDist = cam.position.length();
+    // shells are camera-facing quads through the origin, so they sit at depth ~camDist whatever
+    // their size: they must not push the far plane (and with it the near plane) out, or a tiny
+    // remnant inside a light-years-wide nebula gets clipped away
     let far = Math.max(camDist * 50, 1e-3);
-    for (const s of view.shells) far = Math.max(far, (camDist + s.rOut) * 3);
     for (const rf of this.refs) if (rf.kind === 'orbit' && rf.radius < camDist * 30) far = Math.max(far, (camDist + rf.radius) * 2.5);
     cam.near = Math.max(camDist * 2e-4, far * 2e-7); cam.far = far; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     this.skyCam.quaternion.copy(cam.quaternion); this.skyCam.updateMatrixWorld();

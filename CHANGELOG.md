@@ -17,6 +17,17 @@ Added
   the limb and in the limb darkening.
 - The camera's zoom limit (1.1.1) and the auto frame now include the relief.
 
+Fixed
+- Right after the envelope was ejected (or a supernova went off) the remnant
+  was invisible: the light-years-wide nebula pushed the camera's far plane,
+  and with it the near plane, so far out that the tiny star was clipped away,
+  and the zoom stopped at 2 % of the nebula's frame anyway. The near plane no
+  longer depends on the nebula and the zoom goes down to the surface margin.
+- Time now stops when nothing changes any more: at the end of the track for
+  neutron stars, black holes and total disruption, and for white dwarfs when
+  they have cooled below 2000 K (a black dwarf). The simulation pauses there
+  with an end card; Resume still works for a look around.
+
 ## 1.2.0 (2026-12-06)
 
 Added
