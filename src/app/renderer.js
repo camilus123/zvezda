@@ -6,9 +6,11 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { blackbodyLUT, blackbodyColour, LUT_TMIN, LUT_TMAX, gravityDarkeningProfile, AU_RSUN, RSUN_KM } from '../physics/index.js';
+import { blackbodyLUT, blackbodyColour, LUT_TMIN, LUT_TMAX, gravityDarkeningProfile, rocheX, AU_RSUN, RSUN_KM } from '../physics/index.js';
 
 const FOV = 32;
+// the camera stays at least this fraction of the radius above the outermost surface (equator of a rotating star)
+const SURFACE_MARGIN = 0.2;
 const LUT_N = 512, GD_N = 64;
 const half = (arr) => { const o = new Uint16Array(arr.length); for (let i = 0; i < arr.length; i++) o[i] = THREE.DataUtils.toHalfFloat(Math.max(-60000, Math.min(60000, arr[i]))); return o; };
 
@@ -228,6 +230,7 @@ export class StarRenderer {
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.6, zoomSpeed: 0.9, screenSpacePanning: true, minDistance: 0, maxDistance: Infinity });
     this.autoFrame = true; this.userZoom = 1; this.frameR = 1; this.dSet = this.camera.position.length();
+    this.surfaceRelief = 0;   // largest outward surface displacement, in units of the radius (for future displaced surfaces)
     this.focus = null; this.focusCur = null; this._forceFrame = false;   // free screen area the star is framed in (CSS px)
     this.logExposure = 0; this.exposureEV = 0; this.time = 0;
 
@@ -444,6 +447,14 @@ export class StarRenderer {
     return R / (2 * frac * Math.tan(THREE.MathUtils.degToRad(FOV) / 2)) * (this.h / minSide);
   }
 
+  /** closest the camera may come to the centre (Rsun): a margin above the star, neutron star or black-hole shadow */
+  _minCamDist(view) {
+    let R = 0;
+    if (view.kind === 'star' || view.kind === 'ns') R = view.r * rocheX(Math.min(0.995, view.w || 0), 1);
+    else if (view.kind === 'bh') R = 2.598 * view.rs;
+    return R > 0 ? R * (1 + this.surfaceRelief + SURFACE_MARGIN) : 0;
+  }
+
   /**
    * view: { kind: 'star'|'ns'|'bh'|'none', r, teff, w, spin, gran:{freq,amp,contrast,big}, mass,
    *         rs (Schwarzschild radius, Rsun), shells:[{mode,rOut,inner,intensity,colA,colB,aspect,seed}],
@@ -456,7 +467,11 @@ export class StarRenderer {
     ctl.update();
     const dNow = cam.position.distanceTo(ctl.target);
     if (this.dSet > 0 && Math.abs(dNow / this.dSet - 1) > 1e-6) this.userZoom *= dNow / this.dSet;   // the user zoomed
-    this.userZoom = Math.min(400, Math.max(0.02, this.userZoom));
+    const minD = this._minCamDist(view);
+    // with auto-frame, the zoom factor cannot ask for a distance below the surface margin
+    // (judged against the framing target, so a lagging frame never inflates the user's zoom)
+    const zFloor = minD > 0 && view.frameR > 0 ? minD / this._distFor(view.frameR) : 0;
+    this.userZoom = Math.min(400, Math.max(0.02, zFloor, this.userZoom));
     let d = dNow;
     // ease the framing area towards its target, then shift the projection centre into it
     if (this.focus) {
@@ -476,6 +491,16 @@ export class StarRenderer {
       const off = cam.position.clone().sub(ctl.target).multiplyScalar(scale);
       ctl.target.multiplyScalar(scale);
       cam.position.copy(ctl.target).add(off);
+    }
+    // never inside the star: push the camera out along its line from the orbit target until it is
+    // minD from the centre (this also catches panning, orbiting around a panned target, and a star
+    // that swells past a fixed camera)
+    if (minD > 0 && cam.position.lengthSq() < minD * minD) {
+      const t = ctl.target, off = cam.position.clone().sub(t);
+      const a = off.lengthSq(), b = 2 * t.dot(off), c = t.lengthSq() - minD * minD;
+      const s = a > 0 ? (-b + Math.sqrt(Math.max(0, b * b - 4 * a * c))) / (2 * a) : 0;
+      if (s > 1 && Number.isFinite(s)) cam.position.copy(t).addScaledVector(off, s);
+      else cam.position.setLength(minD);
     }
     this.dSet = cam.position.distanceTo(ctl.target);
     const camDist = cam.position.length();

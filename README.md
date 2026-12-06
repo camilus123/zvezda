@@ -2,7 +2,7 @@
 
 *Simulacija zvezde od nastanka do smrti.*
 
-Version 1.1.0 (see `CHANGELOG.md`). Licence: GPL-3.0 (see `LICENSE`).
+Version 1.1.1 (see `CHANGELOG.md`). Licence: GPL-3.0 (see `LICENSE`).
 
 Watch a single star evolve from the zero-age main sequence to its final fate:
 white dwarf, neutron star, black hole, or nothing at all. Runs entirely in
@@ -44,7 +44,9 @@ rotation as a fraction of the critical velocity (the equatorial velocity in
 km/s is shown), and the wind prescription. The preview shows the ZAMS star.
 
 **Simulation.** Drag to orbit, wheel to zoom, right-drag to pan. On a touch
-screen: one finger orbits, two fingers zoom and pan. Double-click or double-tap
+screen: one finger orbits, two fingers zoom and pan. Zooming in stops 20 % of
+the radius above the surface (of the star, neutron star or black-hole shadow),
+and the limit follows the radius as the star swells or shrinks. Double-click or double-tap
 resets the view. Tap a caption to dismiss it.
 
 **Screen sizes.** On large windows the panels sit in the corners. On tablets
