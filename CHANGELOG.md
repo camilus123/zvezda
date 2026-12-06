@@ -4,6 +4,13 @@ Versions follow MAJOR.MINOR.PATCH: bug fixes raise PATCH, new features raise
 MINOR, large changes raise MAJOR. The version is shown at the bottom of the
 setup screen and lives in `src/version.js` and `package.json`.
 
+## 1.2.0 (2026-12-06)
+
+Added
+- Published on GitHub Pages at https://camilus123.github.io/zvezda/ (the
+  one-file `zvezda.html` is there too). A workflow republishes the site on every
+  push to `main`; it copies the committed runtime files and builds nothing.
+
 ## 1.1.1 (2026-12-06)
 
 Fixed
