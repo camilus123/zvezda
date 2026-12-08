@@ -23,6 +23,11 @@ Fixed
   and with it the near plane, so far out that the tiny star was clipped away,
   and the zoom stopped at 2 % of the nebula's frame anyway. The near plane no
   longer depends on the nebula and the zoom goes down to the surface margin.
+- Zoomed in on a remnant inside its nebula, the nebula's glow could cover only
+  part of the screen, cut off along a straight line that moved with the camera.
+  The nebula was a quad light-years wide seen from a few thousand km, beyond
+  what single-precision floats can place. Nebulae, winds and supernova remnants
+  are now drawn as a screen-filling quad with the geometry worked out per ray.
 - Time now stops when nothing changes any more: at the end of the track for
   neutron stars, black holes and total disruption, and for white dwarfs when
   they have cooled below 2000 K (a black dwarf). The simulation pauses there

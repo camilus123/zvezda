@@ -191,7 +191,20 @@ precision highp float; varying vec3 vColor; varying float vI;
 void main() { vec2 p = gl_PointCoord - 0.5; float a = exp(-dot(p, p) * 18.0); gl_FragColor = vec4(vColor * (0.05 + vI) * a, 1.0); }`;
 
 // Circumstellar shells (wind halo, planetary nebula, supernova remnant). Camera-facing quad.
-const SHELL_VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+// Drawn as a screen-filling quad: each corner's view ray is intersected with the plane through the
+// star that faces the camera, and vUv is the hit point in units of the shell radius. A world-space
+// quad light-years wide, seen from a few thousand km, loses all float precision (its corners land
+// at random depths and half of it gets clipped), while this stays exact at any scale.
+const SHELL_VERT = /* glsl */`
+uniform mat4 uProjInv; uniform float uR;
+varying vec2 vUv;
+void main() {
+  vec3 c = viewMatrix[3].xyz;                       // the star's centre in view space
+  vec4 v = uProjInv * vec4(position.xy, 0.0, 1.0);
+  vec3 dir = v.xyz / v.w;                           // a point on the view ray through this corner
+  vUv = (dir.xy * (c.z / dir.z) - c.xy) / uR;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
 const SHELL_FRAG = /* glsl */`
 precision highp float;
 uniform float uMode, uInner, uIntensity, uTime, uSeed, uStarR, uAspect;
@@ -303,7 +316,7 @@ export class StarRenderer {
     // shells
     this.shells = [];
     for (let i = 0; i < 3; i++) {
-      const u = { uMode: { value: 0 }, uInner: { value: 0.7 }, uIntensity: { value: 0 }, uTime: { value: 0 }, uSeed: { value: i * 7.3 }, uStarR: { value: 0.1 }, uAspect: { value: 1 }, uColA: { value: new THREE.Color() }, uColB: { value: new THREE.Color() } };
+      const u = { uMode: { value: 0 }, uInner: { value: 0.7 }, uIntensity: { value: 0 }, uTime: { value: 0 }, uSeed: { value: i * 7.3 }, uStarR: { value: 0.1 }, uAspect: { value: 1 }, uProjInv: { value: new THREE.Matrix4() }, uR: { value: 1 }, uColA: { value: new THREE.Color() }, uColB: { value: new THREE.Color() } };
       const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: u, vertexShader: SHELL_VERT, fragmentShader: SHELL_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
       m.visible = false; m.renderOrder = 5 + i; m.frustumCulled = false; this.scene.add(m); this.shells.push({ mesh: m, u });
     }
@@ -597,8 +610,9 @@ export class StarRenderer {
     // ---- shells ----
     this.shells.forEach((sh, i) => {
       const s = view.shells[i];
-      if (!s || s.intensity < 0.002) { sh.mesh.visible = false; return; }
-      sh.mesh.visible = true; sh.mesh.quaternion.copy(cam.quaternion); sh.mesh.scale.setScalar(s.rOut * 1.04);
+      // also hidden when the star's plane is behind the camera (possible after panning)
+      if (!s || s.intensity < 0.002 || cam.matrixWorldInverse.elements[14] >= 0) { sh.mesh.visible = false; return; }
+      sh.mesh.visible = true; sh.u.uProjInv.value.copy(cam.projectionMatrixInverse); sh.u.uR.value = s.rOut * 1.04;
       sh.u.uMode.value = s.mode; sh.u.uInner.value = s.inner ?? 0.7; sh.u.uIntensity.value = s.intensity; sh.u.uTime.value = this.time;
       sh.u.uSeed.value = s.seed ?? i * 7.3; sh.u.uStarR.value = Math.min(0.9, view.r / s.rOut); sh.u.uAspect.value = s.aspect ?? 1;
       sh.u.uColA.value.setRGB(...s.colA); sh.u.uColB.value.setRGB(...s.colB);
