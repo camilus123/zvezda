@@ -4,7 +4,7 @@
 // and, inside a phase, spends that time where the star is actually changing.
 // The user's speed buttons multiply that pace. With auto pace off the speed is
 // a plain number of simulated years per real second.
-import { PH_NONE, PH_FLASH, PH_POSTAGB, PH_TRANSIENT } from '../physics/index.js';
+import { PH_NONE, PH_FLASH, PH_POSTAGB, PH_TRANSIENT, endOfTrack } from '../physics/index.js';
 
 // real seconds allotted to each phase at 1x (sums to roughly 4-5 minutes for a Sun-like star)
 function blockSeconds(kw, ph) {
@@ -54,10 +54,12 @@ export class Pacer {
     if (stretch > 1) for (let i = 0; i < n; i++) cum[i] *= stretch;
     this.total = cum[n - 1];
     this.tEnd = c.t[n - 1];
+    this.canContinue = false;             // time stops once nothing changes any more (see endOfTrack)
+    const tStop = endOfTrack(track);
+    if (tStop < this.tEnd) { this.total = this.tauOf(tStop); this.tEnd = tStop; }
     this.t = 0; this.tau = 0;
     this.auto = true; this.mult = 1; this.manual = 1e6; this.paused = false;
     this.rate = 0;                        // current simulated years per real second
-    this.canContinue = track.remnant.kw >= 10 && track.remnant.kw <= 12;   // white dwarfs keep cooling
   }
 
   tauOf(t) {

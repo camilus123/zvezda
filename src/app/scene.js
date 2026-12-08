@@ -47,16 +47,18 @@ export class SceneModel {
     this.spin = (this.spin + Math.min(omega, CAP) * dt) % (Math.PI * 2);
     v.spin = this.spin;
     const blur = Math.min(1, Math.max(0, Math.log10(Math.max(omega, 1e-9) / CAP) / 1.5));
-    const g = v.kind === 'star' ? granulation(s) : { size: 0, amp: 0 };
+    const g = v.kind === 'star' ? granulation(s) : { size: 0, amp: 0, relief: 0 };
     v.gran = {
       freq: g.size > 0 ? Math.min(4000, 1 / g.size) : 1,
       amp: g.amp * (1 - 0.75 * blur),
+      // surface relief of the giant cells (fraction of the radius); the geometry is displaced by it
+      relief: g.relief,
       // intensity contrast grows with granule size relative to the star: ~+-3 % in temperature
       // for the Sun, up to ~+-10 % for red supergiants (Chiavassa et al. 2011)
       contrast: 0.03 + 0.05 * Math.min(1, g.size / 0.08),
       big: 0.25 + 0.75 * Math.min(1, g.size / 0.05),
     };
-    let frame = v.kind === 'bh' ? s.r * 8 : v.kind === 'ns' ? s.r * 2.2 : v.kind === 'none' ? 1 : s.r * (1 + 0.5 * (s.req / s.r - 1));
+    let frame = v.kind === 'bh' ? s.r * 8 : v.kind === 'ns' ? s.r * 2.2 : v.kind === 'none' ? 1 : s.r * (1 + 0.5 * (s.req / s.r - 1)) * (1 + g.relief);
 
     // ---------------- stellar wind / dust ----------------
     if (v.kind === 'star' && kw < 10 && s.ph !== PH_TRANSIENT && s.mdot > 3e-9) {

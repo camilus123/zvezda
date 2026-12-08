@@ -51,14 +51,28 @@ float vnoise(vec3 x) {
                 mix(mix(hash3(i + vec3(0,0,1)).x, hash3(i + vec3(1,0,1)).x, f.x), mix(hash3(i + vec3(0,1,1)).x, hash3(i + vec3(1,1,1)).x, f.x), f.y), f.z);
   return a;
 }
-float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }`;
+float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+// larger-scale convective pattern (supergranulation / giant cells) at object position o:
+// x = cellular shading term (bright cell centres, dark lanes), y = slow large-scale undulation,
+// z = smooth height of the same cells (domed centres, sunken lanes) for the surface relief
+uniform float uBigFreq;
+vec3 bigcells(vec3 o, float t) {
+  vec2 fb = worley(o * uBigFreq + 11.7, t * 0.35);
+  float gb = smoothstep(0.0, 0.8, fb.y - fb.x) * (1.0 - 0.5 * fb.x) - 0.45;
+  float lo = 0.6 * (fbm(o * 2.1 + vec3(0.0, t * 0.02, 3.0)) - 0.5);
+  float dome = 0.9 * (0.45 - fb.x * fb.x);
+  return vec3(gb, lo, dome);
+}`;
 
 const STAR_VERT = /* glsl */`
 precision highp float;
 uniform float uW;           // Omega / Omega_crit
-varying vec3 vObj;          // object-space position in units of the polar radius
+uniform float uRelief;      // amplitude of the convective surface relief, in polar radii
+uniform float uTime;
+varying vec3 vObj;          // object-space position on the undisplaced (Roche) surface, in polar radii
 varying vec3 vNormalV;
 varying vec3 vPosV;
+${GLSL_NOISE}
 float roche(float a) {      // R(theta)/R_pole, a = w sin(theta)
   if (a < 0.35) {           // series of x = 1 + e x^3 (the closed form cancels badly in single precision)
     float e = 0.148148148 * a * a;
@@ -66,15 +80,38 @@ float roche(float a) {      // R(theta)/R_pole, a = w sin(theta)
   }
   return 3.0 / a * cos((3.14159265 + acos(min(a, 1.0))) / 3.0);
 }
+// the displaced surface in direction d: the rotationally flattened Roche surface, pushed in and
+// out by the giant convective cells (bright cell centres bulge, the lanes between them sink).
+// The pattern is the one the fragment shader shades, so bumps and bright cells coincide.
+vec3 surf(vec3 d) {
+  vec3 p = d * roche(uW * length(d.xz));
+  vec3 b = bigcells(p, uTime);
+  float h = clamp(b.z + b.y, -1.0, 1.0);
+  return p * (1.0 + uRelief * h);
+}
 void main() {
   vec3 d = normalize(position);
   float x = roche(uW * length(d.xz));
   vec3 p = d * x;
   vObj = p;
-  // surface normal = -grad(Phi), Phi = 1/|p| + (4/27) w^2 (p.x^2 + p.z^2)
-  vec3 n = p / (x * x * x) - (8.0 / 27.0) * uW * uW * vec3(p.x, 0.0, p.z);
+  vec3 n, q;
+  if (uRelief > 1e-4) {
+    q = surf(d);
+    // normal of the displaced surface from central differences along two tangents
+    vec3 t1 = normalize(cross(d, abs(d.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 t2 = cross(d, t1);
+    const float e = 0.012;
+    vec3 du = surf(normalize(d + e * t1)) - surf(normalize(d - e * t1));
+    vec3 dv = surf(normalize(d + e * t2)) - surf(normalize(d - e * t2));
+    n = cross(du, dv);
+    if (dot(n, d) < 0.0) n = -n;
+  } else {
+    q = p;
+    // surface normal = -grad(Phi), Phi = 1/|p| + (4/27) w^2 (p.x^2 + p.z^2)
+    n = p / (x * x * x) - (8.0 / 27.0) * uW * uW * vec3(p.x, 0.0, p.z);
+  }
   vNormalV = normalize(normalMatrix * n);
-  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vec4 mv = modelViewMatrix * vec4(q, 1.0);
   vPosV = mv.xyz;
   gl_Position = projectionMatrix * mv;
 }`;
@@ -104,12 +141,11 @@ void main() {
       // bright granule centres, darker intergranular lanes with soft edges
       g = (smoothstep(0.02, 0.55, f.y - f.x) * (1.0 - 0.5 * f.x * f.x) - 0.5) * vis;
     }
-    // larger-scale convective pattern (supergranulation / giant cells)
-    vec3 qb = vObj * max(uGranFreq * 0.22, 1.3) + 11.7;
-    float fwb = length(fwidth(qb));
-    vec2 fb = worley(qb, uTime * 0.35);
-    float gb = (smoothstep(0.0, 0.8, fb.y - fb.x) * (1.0 - 0.5 * fb.x) - 0.45) * (1.0 - smoothstep(0.3, 0.9, fwb));
-    gb += 0.6 * (fbm(vObj * 2.1 + vec3(0.0, uTime * 0.02, 3.0)) - 0.5);
+    // larger-scale convective pattern (supergranulation / giant cells); the cellular part fades
+    // out before it aliases, the same pattern displaces the surface in the vertex shader
+    float fwb = length(fwidth(vObj * uBigFreq));
+    vec3 b = bigcells(vObj, uTime);
+    float gb = b.x * (1.0 - smoothstep(0.3, 0.9, fwb)) + b.y;
     T *= 1.0 + uGranAmp * uGranContrast * (g + uBigAmp * gb);
   }
   // starspots: umbra ~25 % cooler than the photosphere, penumbra ~7 % (solar values)
@@ -155,7 +191,20 @@ precision highp float; varying vec3 vColor; varying float vI;
 void main() { vec2 p = gl_PointCoord - 0.5; float a = exp(-dot(p, p) * 18.0); gl_FragColor = vec4(vColor * (0.05 + vI) * a, 1.0); }`;
 
 // Circumstellar shells (wind halo, planetary nebula, supernova remnant). Camera-facing quad.
-const SHELL_VERT = /* glsl */`varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+// Drawn as a screen-filling quad: each corner's view ray is intersected with the plane through the
+// star that faces the camera, and vUv is the hit point in units of the shell radius. A world-space
+// quad light-years wide, seen from a few thousand km, loses all float precision (its corners land
+// at random depths and half of it gets clipped), while this stays exact at any scale.
+const SHELL_VERT = /* glsl */`
+uniform mat4 uProjInv; uniform float uR;
+varying vec2 vUv;
+void main() {
+  vec3 c = viewMatrix[3].xyz;                       // the star's centre in view space
+  vec4 v = uProjInv * vec4(position.xy, 0.0, 1.0);
+  vec3 dir = v.xyz / v.w;                           // a point on the view ray through this corner
+  vUv = (dir.xy * (c.z / dir.z) - c.xy) / uR;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
 const SHELL_FRAG = /* glsl */`
 precision highp float;
 uniform float uMode, uInner, uIntensity, uTime, uSeed, uStarR, uAspect;
@@ -230,7 +279,7 @@ export class StarRenderer {
     this.controls = new OrbitControls(this.camera, canvas);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, rotateSpeed: 0.6, zoomSpeed: 0.9, screenSpacePanning: true, minDistance: 0, maxDistance: Infinity });
     this.autoFrame = true; this.userZoom = 1; this.frameR = 1; this.dSet = this.camera.position.length();
-    this.surfaceRelief = 0;   // largest outward surface displacement, in units of the radius (for future displaced surfaces)
+    this.surfaceRelief = 0;   // largest outward surface displacement, in units of the radius (giant convective cells)
     this.focus = null; this.focusCur = null; this._forceFrame = false;   // free screen area the star is framed in (CSS px)
     this.logExposure = 0; this.exposureEV = 0; this.time = 0;
 
@@ -245,10 +294,10 @@ export class StarRenderer {
     // star
     this.starU = {
       uW: { value: 0 }, uTeff: { value: 5772 }, uExposure: { value: 1 }, uTime: { value: 0 }, uGranFreq: { value: 500 }, uGranAmp: { value: 1 },
-      uGranContrast: { value: 0.04 }, uBigAmp: { value: 0.3 }, uUniform: { value: 0 }, uLut: { value: this.lut }, uGd: { value: this.gd },
+      uGranContrast: { value: 0.04 }, uBigAmp: { value: 0.3 }, uBigFreq: { value: 110 }, uRelief: { value: 0 }, uUniform: { value: 0 }, uLut: { value: this.lut }, uGd: { value: this.gd },
       uSpots: { value: Array.from({ length: 14 }, () => new THREE.Vector4(0, 1, 0, 0.01)) }, uNSpots: { value: 0 },
     };
-    this.star = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), new THREE.ShaderMaterial({ vertexShader: STAR_VERT, fragmentShader: STAR_FRAG, uniforms: this.starU }));
+    this.star = new THREE.Mesh(new THREE.SphereGeometry(1, 384, 192), new THREE.ShaderMaterial({ vertexShader: STAR_VERT, fragmentShader: STAR_FRAG, uniforms: this.starU }));
     this.scene.add(this.star);
     this.hole = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 32), new THREE.MeshBasicMaterial({ color: 0x000000 }));
     this.hole.visible = false; this.scene.add(this.hole);
@@ -267,7 +316,7 @@ export class StarRenderer {
     // shells
     this.shells = [];
     for (let i = 0; i < 3; i++) {
-      const u = { uMode: { value: 0 }, uInner: { value: 0.7 }, uIntensity: { value: 0 }, uTime: { value: 0 }, uSeed: { value: i * 7.3 }, uStarR: { value: 0.1 }, uAspect: { value: 1 }, uColA: { value: new THREE.Color() }, uColB: { value: new THREE.Color() } };
+      const u = { uMode: { value: 0 }, uInner: { value: 0.7 }, uIntensity: { value: 0 }, uTime: { value: 0 }, uSeed: { value: i * 7.3 }, uStarR: { value: 0.1 }, uAspect: { value: 1 }, uProjInv: { value: new THREE.Matrix4() }, uR: { value: 1 }, uColA: { value: new THREE.Color() }, uColB: { value: new THREE.Color() } };
       const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: u, vertexShader: SHELL_VERT, fragmentShader: SHELL_FRAG, transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending }));
       m.visible = false; m.renderOrder = 5 + i; m.frustumCulled = false; this.scene.add(m); this.shells.push({ mesh: m, u });
     }
@@ -463,6 +512,7 @@ export class StarRenderer {
   update(view, dt) {
     this.time += dt;
     const cam = this.camera, ctl = this.controls;
+    this.surfaceRelief = view.kind === 'star' && view.gran ? view.gran.relief * (view.gran.amp > 0 ? 1 : 0) : 0;
     // ---- camera: orbit / zoom / pan with auto-framing ----
     ctl.update();
     const dNow = cam.position.distanceTo(ctl.target);
@@ -470,8 +520,10 @@ export class StarRenderer {
     const minD = this._minCamDist(view);
     // with auto-frame, the zoom factor cannot ask for a distance below the surface margin
     // (judged against the framing target, so a lagging frame never inflates the user's zoom)
-    const zFloor = minD > 0 && view.frameR > 0 ? minD / this._distFor(view.frameR) : 0;
-    this.userZoom = Math.min(400, Math.max(0.02, zFloor, this.userZoom));
+    // the floor is the surface margin itself, however small the star is inside the framed region
+    // (a fresh white dwarf inside its nebula, or a neutron star inside a supernova remnant)
+    const zFloor = minD > 0 && view.frameR > 0 ? minD / this._distFor(view.frameR) : 0.02;
+    this.userZoom = Math.min(400, Math.max(zFloor, this.userZoom));
     let d = dNow;
     // ease the framing area towards its target, then shift the projection centre into it
     if (this.focus) {
@@ -504,8 +556,10 @@ export class StarRenderer {
     }
     this.dSet = cam.position.distanceTo(ctl.target);
     const camDist = cam.position.length();
+    // shells are camera-facing quads through the origin, so they sit at depth ~camDist whatever
+    // their size: they must not push the far plane (and with it the near plane) out, or a tiny
+    // remnant inside a light-years-wide nebula gets clipped away
     let far = Math.max(camDist * 50, 1e-3);
-    for (const s of view.shells) far = Math.max(far, (camDist + s.rOut) * 3);
     for (const rf of this.refs) if (rf.kind === 'orbit' && rf.radius < camDist * 30) far = Math.max(far, (camDist + rf.radius) * 2.5);
     cam.near = Math.max(camDist * 2e-4, far * 2e-7); cam.far = far; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     this.skyCam.quaternion.copy(cam.quaternion); this.skyCam.updateMatrixWorld();
@@ -530,6 +584,10 @@ export class StarRenderer {
       u.uW.value = Math.min(0.995, view.w); this.setRotationProfile(view.w);
       u.uTeff.value = view.teff; u.uTime.value = this.time * 0.35;
       u.uGranFreq.value = view.gran.freq; u.uGranAmp.value = view.gran.amp; u.uGranContrast.value = view.gran.contrast; u.uBigAmp.value = view.gran.big;
+      u.uBigFreq.value = Math.max(view.gran.freq * 0.22, 1.3);
+      // the geometry is only displaced where it would show: the relief is in units of the polar
+      // radius, and the zoom limit (surfaceRelief) follows it
+      u.uRelief.value = view.gran.amp > 0 ? view.gran.relief : 0;
       u.uUniform.value = view.kind === 'ns' ? 1 : 0;
       const c = blackbodyColour(Math.min(view.teff, LUT_TMAX));
       const lum = Math.min(1.6, c.brightness * u.uExposure.value) * THREE.MathUtils.smoothstep(3.5 - pxR, 0, 2.5);
@@ -552,8 +610,9 @@ export class StarRenderer {
     // ---- shells ----
     this.shells.forEach((sh, i) => {
       const s = view.shells[i];
-      if (!s || s.intensity < 0.002) { sh.mesh.visible = false; return; }
-      sh.mesh.visible = true; sh.mesh.quaternion.copy(cam.quaternion); sh.mesh.scale.setScalar(s.rOut * 1.04);
+      // also hidden when the star's plane is behind the camera (possible after panning)
+      if (!s || s.intensity < 0.002 || cam.matrixWorldInverse.elements[14] >= 0) { sh.mesh.visible = false; return; }
+      sh.mesh.visible = true; sh.u.uProjInv.value.copy(cam.projectionMatrixInverse); sh.u.uR.value = s.rOut * 1.04;
       sh.u.uMode.value = s.mode; sh.u.uInner.value = s.inner ?? 0.7; sh.u.uIntensity.value = s.intensity; sh.u.uTime.value = this.time;
       sh.u.uSeed.value = s.seed ?? i * 7.3; sh.u.uStarR.value = Math.min(0.9, view.r / s.rOut); sh.u.uAspect.value = s.aspect ?? 1;
       sh.u.uColA.value.setRGB(...s.colA); sh.u.uColB.value.setRGB(...s.colB);

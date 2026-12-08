@@ -4,6 +4,35 @@ Versions follow MAJOR.MINOR.PATCH: bug fixes raise PATCH, new features raise
 MINOR, large changes raise MAJOR. The version is shown at the bottom of the
 setup screen and lives in `src/version.js` and `package.json`.
 
+## 1.3.0 (2026-12-06)
+
+Added
+- Real surface shapes. The star is now a high-resolution sphere whose vertices
+  are displaced by the same giant convective cells that shade the surface, so
+  red supergiants and AGB stars get a lumpy, slowly boiling outline while
+  dwarfs stay round. Cell height scales with the pressure scale height like the
+  cell size (about 0.1 % of the radius on the Sun, a few per cent on red
+  supergiants, up to 12 % on AGB stars) and vanishes for radiative hot stars
+  and remnants. Lighting follows the displaced surface, so the bumps show at
+  the limb and in the limb darkening.
+- The camera's zoom limit (1.1.1) and the auto frame now include the relief.
+
+Fixed
+- Right after the envelope was ejected (or a supernova went off) the remnant
+  was invisible: the light-years-wide nebula pushed the camera's far plane,
+  and with it the near plane, so far out that the tiny star was clipped away,
+  and the zoom stopped at 2 % of the nebula's frame anyway. The near plane no
+  longer depends on the nebula and the zoom goes down to the surface margin.
+- Zoomed in on a remnant inside its nebula, the nebula's glow could cover only
+  part of the screen, cut off along a straight line that moved with the camera.
+  The nebula was a quad light-years wide seen from a few thousand km, beyond
+  what single-precision floats can place. Nebulae, winds and supernova remnants
+  are now drawn as a screen-filling quad with the geometry worked out per ray.
+- Time now stops when nothing changes any more: at the end of the track for
+  neutron stars, black holes and total disruption, and for white dwarfs when
+  they have cooled below 2000 K (a black dwarf). The simulation pauses there
+  with an end card; Resume still works for a look around.
+
 ## 1.2.0 (2026-12-06)
 
 Added
